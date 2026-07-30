@@ -10,7 +10,7 @@ function loadTodos() {
     const storedTodos = localStorage.getItem(STORAGE_KEY);
     return storedTodos ? JSON.parse(storedTodos) : [];
   } catch (error) {
-    console.error('Unable to load todos:', error);
+    console.error('Unable to load my todos:', error);
     return [];
   }
 }
