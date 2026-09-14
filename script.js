@@ -8,7 +8,10 @@ let todos = loadTodos();
 function loadTodos() {
   try {
     const storedTodos = localStorage.getItem(STORAGE_KEY);
-    return storedTodos ? JSON.parse(storedTodos) : [];
+    const parsed = storedTodos ? JSON.parse(storedTodos) : [];
+    return parsed.map((todo) =>
+      typeof todo === 'string' ? { text: todo, done: false } : todo
+    );
   } catch (error) {
     console.error('Unable to load my todos:', error);
     return [];
@@ -25,9 +28,19 @@ function renderTodos() {
   todos.forEach((todo, index) => {
     const item = document.createElement('li');
     item.className = 'todo-item';
+    item.classList.toggle('done', todo.done);
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = todo.done;
+    checkbox.addEventListener('change', () => {
+      todo.done = checkbox.checked;
+      saveTodos();
+      renderTodos();
+    });
 
     const text = document.createElement('span');
-    text.textContent = todo;
+    text.textContent = todo.text;
 
     const deleteButton = document.createElement('button');
     deleteButton.textContent = 'Delete';
@@ -38,6 +51,7 @@ function renderTodos() {
       renderTodos();
     });
 
+    item.appendChild(checkbox);
     item.appendChild(text);
     item.appendChild(deleteButton);
     list.appendChild(item);
@@ -50,7 +64,7 @@ form.addEventListener('submit', (event) => {
   const value = input.value.trim();
   if (!value) return;
 
-  todos.push(value);
+  todos.push({ text: value, done: false });
   saveTodos();
   input.value = '';
   renderTodos();

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './coverage/fixtures';
 
 test.describe('Todo App', () => {
   test.beforeEach(async ({ page }) => {
@@ -342,7 +342,7 @@ test.describe('Todo App', () => {
       expect(storedValue).toBeTruthy();
       const parsedValue = JSON.parse(storedValue as string);
       expect(Array.isArray(parsedValue)).toBe(true);
-      expect(parsedValue).toContain('Storage test');
+      expect(parsedValue).toContainEqual({ text: 'Storage test', done: false });
     });
   });
 

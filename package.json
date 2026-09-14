@@ -8,12 +8,13 @@
     "test": "playwright test",
     "test:ui": "playwright test --ui",
     "test:debug": "playwright test --debug",
-    "test:headed": "playwright test --headed"
+    "test:headed": "playwright test --headed",
+    "test:coverage": "COVERAGE=1 playwright test"
   },
   "devDependencies": {
     "@playwright/test": "^1.40.0",
+    "http-server": "^14.1.1",
     "live-server": "^1.2.1",
-    "http-server": "^14.1.1"
+    "monocart-coverage-reports": "^2.13.0"
   }
 }
-

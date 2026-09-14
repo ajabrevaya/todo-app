@@ -1,0 +1,59 @@
+name: Playwright
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium firefox webkit msedge chrome
+
+      # Coverage is instrumented on Chromium-based projects only (page.coverage
+      # is a Chromium-only API — see tests/coverage/fixtures.ts) and gated
+      # against thresholds in tests/coverage/mcr.config.ts.
+      - name: Run Playwright tests with coverage
+        id: test
+        run: npm run test:coverage
+        continue-on-error: true
+
+      # Placeholder: not wired to an LLM yet. Once a provider is chosen, this
+      # step should invoke the playwright-tester agent (see
+      # .github/agents/playwright-tester.agent.md) non-interactively — e.g.
+      # via the Claude Code CLI or the Playwright MCP server — passing it the
+      # PR diff and the coverage gap report from coverage-reports/, and open
+      # a draft PR/commit for human review. It must never auto-merge.
+      - name: Draft tests for coverage gaps (placeholder)
+        if: steps.test.outcome == 'failure'
+        run: |
+          echo "::warning::Tests or coverage thresholds did not pass."
+          echo "This step is a placeholder for wiring up the playwright-tester agent"
+          echo "(.github/agents/playwright-tester.agent.md) to draft tests for the gap"
+          echo "automatically. Requires a provider (Claude Code CLI or Playwright MCP)"
+          echo "and a secret such as ANTHROPIC_API_KEY configured in repo settings."
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: playwright-report
+          path: playwright-report/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: coverage-reports/
+
+      - name: Fail job if tests or coverage did not pass
+        if: steps.test.outcome == 'failure'
+        run: exit 1

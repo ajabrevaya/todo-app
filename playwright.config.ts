@@ -11,6 +11,11 @@ export default defineConfig({
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
 
+  // Coverage collection (see tests/coverage/) is opt-in via COVERAGE=1
+  // so everyday local runs aren't slowed down by instrumentation.
+  globalSetup: './tests/coverage/global-setup.ts',
+  globalTeardown: './tests/coverage/global-teardown.ts',
+
   // Shared settings for all the projects below
   use: {
     baseURL: 'http://127.0.0.1:8080',
@@ -18,13 +23,13 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
 
-  // Note: webServer is disabled since we run the server manually
-  // To enable auto-start, uncomment below and ensure 'npm run start' works:
-  // webServer: {
-  //   command: 'npm run start',
-  //   url: 'http://127.0.0.1:8080',
-  //   reuseExistingServer: !process.env.CI,
-  // },
+  // Starts the app automatically so CI doesn't depend on a server
+  // already being up; locally it reuses one you started by hand.
+  webServer: {
+    command: 'npm run start',
+    url: 'http://127.0.0.1:8080',
+    reuseExistingServer: !process.env.CI,
+  },
 
   // Run tests in files with extensions .ts, .tsx, .test.ts etc
   testMatch: /.*\.spec\.ts/,
@@ -33,7 +38,8 @@ export default defineConfig({
   reporter: 'html',
 
   // Projects for major browsers
-  // Note: WebKit is disabled due to macOS sandbox/permission issues
+  // Note: WebKit fails locally on macOS sandbox permissions for some setups;
+  // it runs fine in CI (Linux). Skip it locally with `--project=chromium --project=firefox` if needed.
   projects: [
     {
       name: 'chromium',
@@ -45,11 +51,10 @@ export default defineConfig({
       use: { ...devices['Desktop Firefox'] },
     },
 
-    // WebKit disabled: causes permission errors on macOS sandbox
-    // {
-    //   name: 'webkit',
-    //   use: { ...devices['Desktop Safari'] },
-    // },
+    {
+      name: 'webkit',
+      use: { ...devices['Desktop Safari'] },
+    },
 
     // Test against branded browsers
     {
