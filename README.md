@@ -137,6 +137,24 @@ After running tests, open the HTML report:
 npx playwright show-report
 ```
 
+## CI/CD
+
+Every push to `main` and every pull request triggers the [Playwright workflow](.github/workflows/playwright.yml) on GitHub Actions:
+
+1. **Install** — `npm ci`, then `npx playwright install --with-deps` for all five browser projects (Chromium, Firefox, WebKit, Microsoft Edge, Google Chrome)
+2. **Test + coverage** — runs `npm run test:coverage`, which is the full suite with V8 coverage instrumentation enabled (see `tests/coverage/`)
+3. **Coverage gate** — `script.js` coverage (measured on the Chromium-based projects) must stay at or above **80% bytes / 75% lines**, configured in `tests/coverage/mcr.config.ts`. Falling below either threshold fails the job, separately from any failing test
+4. **Artifacts** — the HTML test report (`playwright-report/`) and the coverage report (`coverage-reports/`) are uploaded on every run, pass or fail, so you can inspect a failure without reproducing it locally
+5. **Coverage-gap draft (placeholder)** — if tests or coverage fail, a step logs where an automated test-drafting step would run using the existing `.github/agents/playwright-tester.agent.md` agent. It's scaffolded but not yet wired to an LLM provider — see the comments in the workflow file for what's needed to activate it
+
+Run the same coverage-instrumented suite locally with:
+
+```bash
+npm run test:coverage
+```
+
+This is opt-in (`COVERAGE=1` under the hood) so everyday `npm test` runs stay fast and uninstrumented.
+
 ## File Structure
 
 ```
@@ -147,8 +165,18 @@ todo-app/
 ├── package.json            # Dependencies and scripts
 ├── playwright.config.ts    # Playwright configuration
 ├── README.md               # This file
+├── .github/
+│   ├── workflows/
+│   │   └── playwright.yml  # CI: runs tests + coverage on every push/PR
+│   └── agents/
+│       └── playwright-tester.agent.md  # Test-authoring agent (manually invoked)
 └── tests/
-    └── todo.spec.ts        # Test suite with 25 test cases
+    ├── todo.spec.ts        # Test suite with 25 test cases
+    └── coverage/           # Coverage instrumentation (opt-in via COVERAGE=1)
+        ├── mcr.config.ts       # Coverage options + pass/fail thresholds
+        ├── fixtures.ts         # Auto-fixture that collects per-test coverage
+        ├── global-setup.ts     # Clears stale coverage cache
+        └── global-teardown.ts  # Generates the report, enforces thresholds
 ```
 
 ## Browser Compatibility
