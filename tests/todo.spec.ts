@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { test, expect } from './coverage/fixtures';
 
 test.describe('Todo App', () => {
@@ -457,6 +458,185 @@ test.describe('Todo App', () => {
       
       await expect(todoList.locator('li')).toHaveCount(1);
       await expect(todoList.locator('span')).toContainText(unicodeText);
+    });
+  });
+
+  test.describe('Storage Failures', () => {
+    // Makes every localStorage.setItem call throw, the way a full quota or
+    // blocked site data does, for this page and any reload of it.
+    async function breakStorageWrites(page: Page, name = 'QuotaExceededError') {
+      await page.addInitScript((errorName) => {
+        Storage.prototype.setItem = function () {
+          throw new DOMException('Storage write failed', errorName);
+        };
+      }, name);
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+    }
+
+    // Test 26: Adding still works when storage is full
+    test('should keep adding todos when localStorage is full', async ({ page }) => {
+      const pageErrors: Error[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error));
+      await breakStorageWrites(page);
+
+      const input = page.locator('#todo-input');
+      await input.fill('Works offline');
+      await input.press('Enter');
+      await input.fill('Still works');
+      await input.press('Enter');
+
+      const todoItems = page.locator('#todo-list li');
+      await expect(todoItems).toHaveCount(2);
+      await expect(input).toHaveValue('');
+      expect(pageErrors).toEqual([]);
+    });
+
+    // Test 27: The user is told when saving fails
+    test('should show a save warning when localStorage is blocked', async ({ page }) => {
+      await breakStorageWrites(page, 'SecurityError');
+      const status = page.locator('#save-status');
+      await expect(status).toBeHidden();
+
+      await page.locator('#todo-input').fill('Unsaved task');
+      await page.locator('#todo-input').press('Enter');
+
+      await expect(status).toBeVisible();
+      await expect(status).toContainText("Couldn't save");
+    });
+
+    // Test 28: Toggling and deleting still work when storage is full
+    test('should toggle and delete todos when localStorage is full', async ({ page }) => {
+      await page.evaluate(() => {
+        localStorage.setItem('todo-app-items', JSON.stringify([
+          { text: 'Keep', done: false },
+          { text: 'Remove', done: false },
+        ]));
+      });
+      await breakStorageWrites(page);
+
+      const todoItems = page.locator('#todo-list li');
+      await expect(todoItems).toHaveCount(2);
+
+      await todoItems.nth(0).locator('input[type="checkbox"]').check();
+      await expect(todoItems.nth(0)).toHaveClass(/done/);
+
+      await todoItems.nth(1).locator('button').click();
+      await expect(todoItems).toHaveCount(1);
+      await expect(todoItems.first()).toContainText('Keep');
+    });
+
+    // Test 29: Warning clears once a save succeeds again
+    test('should hide the save warning after a later save succeeds', async ({ page }) => {
+      await page.addInitScript(() => {
+        const realSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (...args: [string, string]) {
+          if ((window as any).__failSaves) {
+            throw new DOMException('full', 'QuotaExceededError');
+          }
+          return realSetItem.apply(this, args);
+        };
+      });
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+
+      const input = page.locator('#todo-input');
+      const status = page.locator('#save-status');
+
+      await page.evaluate(() => { (window as any).__failSaves = true; });
+      await input.fill('First');
+      await input.press('Enter');
+      await expect(status).toBeVisible();
+
+      await page.evaluate(() => { (window as any).__failSaves = false; });
+      await input.fill('Second');
+      await input.press('Enter');
+      await expect(status).toBeHidden();
+
+      const stored = await page.evaluate(() => localStorage.getItem('todo-app-items'));
+      expect(JSON.parse(stored as string)).toEqual([
+        { text: 'First', done: false },
+        { text: 'Second', done: false },
+      ]);
+    });
+  });
+
+  test.describe('Legacy Data Conversion', () => {
+    async function loadWithStoredValue(page: Page, raw: string) {
+      await page.evaluate((value) => {
+        localStorage.setItem('todo-app-items', value);
+      }, raw);
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+    }
+
+    // Test 30: Legacy string entries become todos
+    test('should convert legacy string todos into todo objects', async ({ page }) => {
+      await loadWithStoredValue(page, JSON.stringify(['Old task', { text: 'New task', done: true }]));
+
+      const todoItems = page.locator('#todo-list li');
+      await expect(todoItems).toHaveCount(2);
+      await expect(todoItems.nth(0)).toContainText('Old task');
+      await expect(todoItems.nth(0).locator('input[type="checkbox"]')).not.toBeChecked();
+      await expect(todoItems.nth(1)).toContainText('New task');
+      await expect(todoItems.nth(1).locator('input[type="checkbox"]')).toBeChecked();
+    });
+
+    // Test 31: Null and invalid entries are dropped instead of crashing
+    test('should skip null and invalid entries in stored data', async ({ page }) => {
+      const pageErrors: Error[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error));
+
+      await loadWithStoredValue(page, JSON.stringify([
+        null,
+        'Valid string',
+        42,
+        true,
+        [],
+        {},
+        { text: 123 },
+        { text: '   ' },
+        '',
+        { done: true },
+        { text: 'Valid object', done: 'yes' },
+      ]));
+
+      const todoItems = page.locator('#todo-list li');
+      await expect(todoItems).toHaveCount(2);
+      await expect(todoItems.nth(0)).toContainText('Valid string');
+      await expect(todoItems.nth(1)).toContainText('Valid object');
+      // Only a real boolean true counts as done
+      await expect(todoItems.nth(1).locator('input[type="checkbox"]')).not.toBeChecked();
+      expect(pageErrors).toEqual([]);
+    });
+
+    // Test 32: Stored data that isn't an array loads as an empty list
+    for (const raw of ['{"text":"not a list"}', '"just a string"', '42', 'null']) {
+      test(`should load an empty list when stored data is ${raw}`, async ({ page }) => {
+        const pageErrors: Error[] = [];
+        page.on('pageerror', (error) => pageErrors.push(error));
+        await loadWithStoredValue(page, raw);
+
+        await expect(page.locator('#todo-list li')).toHaveCount(0);
+        await page.locator('#todo-input').fill('Fresh start');
+        await page.locator('#todo-input').press('Enter');
+        await expect(page.locator('#todo-list li')).toHaveCount(1);
+        expect(pageErrors).toEqual([]);
+      });
+    }
+
+    // Test 33: Cleaned data is written back on the next save
+    test('should save only valid todos after loading invalid data', async ({ page }) => {
+      await loadWithStoredValue(page, JSON.stringify([null, 'Legacy', { bad: true }]));
+
+      await page.locator('#todo-input').fill('Added');
+      await page.locator('#todo-input').press('Enter');
+
+      const stored = await page.evaluate(() => localStorage.getItem('todo-app-items'));
+      expect(JSON.parse(stored as string)).toEqual([
+        { text: 'Legacy', done: false },
+        { text: 'Added', done: false },
+      ]);
     });
   });
 });
