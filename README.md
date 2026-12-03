@@ -7,7 +7,8 @@ A simple, lightweight todo list application with persistent storage and comprehe
 ### Install Dev Dependencies
 
 ```bash
-cd /Users/adamabrevaya/Code/todo-app
+git clone https://github.com/ajabrevaya/todo-app.git
+cd todo-app
 npm install
 ```
 
@@ -30,11 +31,12 @@ Open your browser to: **http://127.0.0.1:8080**
 ## Features
 
 - ✅ Add new todo items via form submission
+- ✅ Mark todos as done with a checkbox (completed items are struck through and dimmed)
 - ✅ Delete todo items individually
 - ✅ Persistent storage using localStorage
 - ✅ Input validation (no empty todos)
 - ✅ Auto-trim whitespace from input
-- ✅ Todos persist across page reloads
+- ✅ Todos and their done state persist across page reloads
 - ✅ Clean, simple UI
 
 ## Testing
@@ -197,12 +199,18 @@ Tests run across all major browsers:
 
 ## LocalStorage
 
-Todos are stored in localStorage with the key `todo-app-items` as a JSON array.
+Todos are stored in localStorage with the key `todo-app-items` as a JSON array of objects. Each object has the todo's `text` and a `done` flag that tracks whether it has been checked off.
 
 Example:
 ```json
-["Buy groceries", "Learn Playwright", "Deploy app"]
+[
+  { "text": "Buy groceries", "done": true },
+  { "text": "Learn Playwright", "done": false },
+  { "text": "Deploy app", "done": false }
+]
 ```
+
+Older versions of the app stored plain strings (for example `["Buy groceries"]`). These are still read correctly: each string is loaded as `{ "text": "...", "done": false }` and saved in the new format the next time the list changes.
 
 ## Tips for Debugging
 
