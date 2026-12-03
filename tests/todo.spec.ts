@@ -459,4 +459,187 @@ test.describe('Todo App', () => {
       await expect(todoList.locator('span')).toContainText(unicodeText);
     });
   });
+
+  test.describe('Marking Todos Done', () => {
+    const STORAGE_KEY = 'todo-app-items';
+
+    async function addTodo(page: import('@playwright/test').Page, text: string) {
+      await page.locator('#todo-input').fill(text);
+      await page.locator('#todo-form button[type="submit"]').click();
+    }
+
+    async function readStoredTodos(page: import('@playwright/test').Page) {
+      const raw = await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY);
+      return JSON.parse(raw as string);
+    }
+
+    // Test 26: New todos start unchecked and not styled as done
+    test('should render a new todo with an unchecked checkbox', async ({ page }) => {
+      await addTodo(page, 'Fresh task');
+
+      const item = page.locator('#todo-list li').first();
+      const checkbox = item.getByRole('checkbox');
+
+      await expect(checkbox).toBeVisible();
+      await expect(checkbox).not.toBeChecked();
+      await expect(item).not.toHaveClass(/\bdone\b/);
+    });
+
+    // Test 27: Checking a todo marks it done, unchecking reverts it
+    test('should toggle a todo between done and not done', async ({ page }) => {
+      await addTodo(page, 'Toggle me');
+
+      const item = page.locator('#todo-list li').first();
+      const checkbox = item.getByRole('checkbox');
+
+      await checkbox.check();
+      await expect(item.getByRole('checkbox')).toBeChecked();
+      await expect(item).toHaveClass(/\bdone\b/);
+      expect(await readStoredTodos(page)).toEqual([{ text: 'Toggle me', done: true }]);
+
+      await item.getByRole('checkbox').uncheck();
+      await expect(item.getByRole('checkbox')).not.toBeChecked();
+      await expect(item).not.toHaveClass(/\bdone\b/);
+      expect(await readStoredTodos(page)).toEqual([{ text: 'Toggle me', done: false }]);
+    });
+
+    // Test 28: Only the toggled todo changes
+    test('should only mark the clicked todo as done', async ({ page }) => {
+      for (const text of ['First', 'Second', 'Third']) {
+        await addTodo(page, text);
+      }
+
+      const items = page.locator('#todo-list li');
+      await items.nth(1).getByRole('checkbox').check();
+
+      await expect(items.nth(0)).not.toHaveClass(/\bdone\b/);
+      await expect(items.nth(1)).toHaveClass(/\bdone\b/);
+      await expect(items.nth(2)).not.toHaveClass(/\bdone\b/);
+      expect(await readStoredTodos(page)).toEqual([
+        { text: 'First', done: false },
+        { text: 'Second', done: true },
+        { text: 'Third', done: false },
+      ]);
+    });
+
+    // Test 29: Done style is applied to the text
+    test('should strike through and fade the text of a done todo', async ({ page }) => {
+      await addTodo(page, 'Styled task');
+
+      const item = page.locator('#todo-list li').first();
+      const text = item.locator('span');
+
+      await expect(text).not.toHaveCSS('text-decoration-line', 'line-through');
+      await expect(text).toHaveCSS('opacity', '1');
+
+      await item.getByRole('checkbox').check();
+
+      await expect(text).toHaveCSS('text-decoration-line', 'line-through');
+      await expect(text).toHaveCSS('opacity', '0.6');
+
+      await item.getByRole('checkbox').uncheck();
+
+      await expect(text).not.toHaveCSS('text-decoration-line', 'line-through');
+      await expect(text).toHaveCSS('opacity', '1');
+    });
+
+    // Test 30: Done state survives a reload
+    test('should keep done state after page reload', async ({ page }) => {
+      await addTodo(page, 'Stay done');
+      await addTodo(page, 'Stay open');
+
+      await page.locator('#todo-list li').first().getByRole('checkbox').check();
+      await expect(page.locator('#todo-list li').first()).toHaveClass(/\bdone\b/);
+
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+
+      const items = page.locator('#todo-list li');
+      await expect(items).toHaveCount(2);
+      await expect(items.nth(0)).toContainText('Stay done');
+      await expect(items.nth(0).getByRole('checkbox')).toBeChecked();
+      await expect(items.nth(0)).toHaveClass(/\bdone\b/);
+      await expect(items.nth(1)).toContainText('Stay open');
+      await expect(items.nth(1).getByRole('checkbox')).not.toBeChecked();
+      await expect(items.nth(1)).not.toHaveClass(/\bdone\b/);
+    });
+
+    // Test 31: Unchecking also survives a reload
+    test('should keep a todo undone after unchecking and reloading', async ({ page }) => {
+      await addTodo(page, 'Undo me');
+
+      const checkbox = page.locator('#todo-list li').first().getByRole('checkbox');
+      await checkbox.check();
+      await page.locator('#todo-list li').first().getByRole('checkbox').uncheck();
+      await expect(page.locator('#todo-list li').first()).not.toHaveClass(/\bdone\b/);
+
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+
+      const item = page.locator('#todo-list li').first();
+      await expect(item.getByRole('checkbox')).not.toBeChecked();
+      await expect(item).not.toHaveClass(/\bdone\b/);
+    });
+
+    // Test 32: Legacy string data is converted to { text, done }
+    test('should convert legacy string todos to { text, done } objects', async ({ page }) => {
+      await page.evaluate((key) => {
+        localStorage.setItem(key, JSON.stringify(['Old task A', 'Old task B']));
+      }, STORAGE_KEY);
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+
+      const items = page.locator('#todo-list li');
+      await expect(items).toHaveCount(2);
+      await expect(items.nth(0).locator('span')).toHaveText('Old task A');
+      await expect(items.nth(1).locator('span')).toHaveText('Old task B');
+      for (let i = 0; i < 2; i++) {
+        await expect(items.nth(i).getByRole('checkbox')).not.toBeChecked();
+        await expect(items.nth(i)).not.toHaveClass(/\bdone\b/);
+      }
+
+      // The converted shape is written back on the next save
+      await items.nth(1).getByRole('checkbox').check();
+      expect(await readStoredTodos(page)).toEqual([
+        { text: 'Old task A', done: false },
+        { text: 'Old task B', done: true },
+      ]);
+    });
+
+    // Test 33: Mixed legacy and new data loads correctly
+    test('should load a mix of legacy strings and { text, done } objects', async ({ page }) => {
+      await page.evaluate((key) => {
+        localStorage.setItem(
+          key,
+          JSON.stringify(['Legacy task', { text: 'New done task', done: true }])
+        );
+      }, STORAGE_KEY);
+      await page.reload();
+      await page.waitForLoadState('networkidle');
+
+      const items = page.locator('#todo-list li');
+      await expect(items).toHaveCount(2);
+      await expect(items.nth(0)).toContainText('Legacy task');
+      await expect(items.nth(0).getByRole('checkbox')).not.toBeChecked();
+      await expect(items.nth(0)).not.toHaveClass(/\bdone\b/);
+      await expect(items.nth(1)).toContainText('New done task');
+      await expect(items.nth(1).getByRole('checkbox')).toBeChecked();
+      await expect(items.nth(1)).toHaveClass(/\bdone\b/);
+    });
+
+    // Test 34: Deleting a done todo removes it cleanly
+    test('should delete a done todo and keep the others intact', async ({ page }) => {
+      await addTodo(page, 'Done and gone');
+      await addTodo(page, 'Still here');
+
+      const items = page.locator('#todo-list li');
+      await items.nth(0).getByRole('checkbox').check();
+      await items.nth(0).getByRole('button', { name: 'Delete' }).click();
+
+      await expect(items).toHaveCount(1);
+      await expect(items.nth(0)).toContainText('Still here');
+      await expect(items.nth(0).getByRole('checkbox')).not.toBeChecked();
+      expect(await readStoredTodos(page)).toEqual([{ text: 'Still here', done: false }]);
+    });
+  });
 });
